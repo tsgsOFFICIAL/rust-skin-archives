@@ -188,7 +188,7 @@ public static partial class Program
             return;
         }
 
-        BuildSkin(args[0], args[1], args[2], verbose: true);
+        BuildSkin(args[0], args[1], args[2], verbose: true, displayName: args.Length >= 4 ? args[3] : null);
     }
 
     // checks every ItemConfig against a real manifest and its OBJ files
@@ -335,7 +335,8 @@ public static partial class Program
 
         int threads = Math.Clamp(Environment.ProcessorCount - 4, 2, 12);
         Console.WriteLine($"Building {entries.Count} skins on {threads} threads...");
-        var items = entries.Select(e => (Id: e.GetProperty("id").GetString()!, Type: e.GetProperty("itemType").GetString()!)).ToList();
+        var items = entries.Select(e => (Id: e.GetProperty("id").GetString()!, Type: e.GetProperty("itemType").GetString()!,
+            Name: e.TryGetProperty("name", out var nm) ? nm.GetString() : null)).ToList();
 
         Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = threads }, item =>
         {
@@ -346,7 +347,7 @@ public static partial class Program
                 string tmpPath = outPath + ".tmp";
                 try
                 {
-                    BuildSkin(item.Type, tmpPath, item.Id, verbose: false);
+                    BuildSkin(item.Type, tmpPath, item.Id, verbose: false, displayName: item.Name);
                     File.Move(tmpPath, outPath, overwrite: true);
                     Interlocked.Increment(ref ok);
                 }
@@ -374,6 +375,12 @@ public static partial class Program
         ["3835897215"] = 0.9f,   // Fused Glass Furnace
     };
 
+    // Every "Fused Glass ..." skin is the same glass shader in the game (flat blue placeholder _MainTex), so they're
+    // detected by name and need no per-skin entry. SeeThroughSkins above is only for other see-through skins.
+    private const float GlassTransmission = 0.9f;
+    private static bool IsGlassSkinName(string? name) =>
+        name is not null && name.Contains("Fused Glass", StringComparison.OrdinalIgnoreCase);
+
     // cloth/leather item types, never metal, so they're built fully non-metal (see "dielectric" in TextureRepacker)
     private static readonly HashSet<string> NonMetalItemTypes = new() { "Small Backpack", "Large Backpack" };
 
@@ -386,9 +393,9 @@ public static partial class Program
     }
 
     // builds one skin's GLB, throws if it fails (the caller decides what to do about it)
-    public static void BuildSkin(string skinName, string outputPath, string workshopId, bool verbose)
+    public static void BuildSkin(string skinName, string outputPath, string workshopId, bool verbose, string? displayName = null)
     {
-        var parts = BuildCommunitySkinPartList(workshopId);
+        var parts = BuildCommunitySkinPartList(workshopId, displayName);
         bool dielectric = NonMetalItemTypes.Contains(
             ParseManifest(Path.Combine(SkinsRoot, workshopId, "manifest", "manifest.txt")).ItemType);
 
@@ -1499,7 +1506,7 @@ public static partial class Program
         // Left flat for now, would need posing per mesh.
     };
 
-    private static List<PartInput> BuildCommunitySkinPartList(string workshopId)
+    private static List<PartInput> BuildCommunitySkinPartList(string workshopId, string? displayName = null)
     {
         string texDir = Path.Combine(SkinsRoot, workshopId);
 
@@ -1627,7 +1634,8 @@ public static partial class Program
                 mesh.ZRange,
                 mesh.GlassAlpha,
                 mesh.CloseHinge,
-                SeeThroughSkins.TryGetValue(workshopId, out var seeThrough) ? seeThrough : null,
+                SeeThroughSkins.TryGetValue(workshopId, out var seeThrough) ? seeThrough
+                    : IsGlassSkinName(displayName) ? GlassTransmission : null,
                 mesh.NodeName, mesh.ParentNode, mesh.Anim, mesh.SplitBy, mesh.SplitGroup, mesh.KeepIslands
             );
         }).Where(p => p is not null).Select(p => p!).ToList();
