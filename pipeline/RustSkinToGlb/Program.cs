@@ -772,6 +772,20 @@ public static partial class Program
     {
         new MeshGroupMapping("woodarmor_gloves", "gloves.woodarmor.obj", 0),
     }),
+// Item types added 2026-12-03: the metal embrasures (item shortnames shutter.metal.embrasure.a / .b), one mesh and
+// one manifest texture group each
+["Metal horizontal embrasure"] = new ItemConfig(
+    Path.Combine(WorkshopSourceRoot, "shutter.metal.embrasure.a"),
+    new[]
+    {
+        new MeshGroupMapping("embrasure", "shutter_metal_embrasure_a_LOD0.obj", 0),
+    }),
+["Metal Vertical embrasure"] = new ItemConfig(
+    Path.Combine(WorkshopSourceRoot, "shutter.metal.embrasure.b"),
+    new[]
+    {
+        new MeshGroupMapping("embrasure", "shutter_metal_embrasure_b_LOD0.obj", 0),
+    }),
 // Item types added 2026-07-22 (skins taken from the Steam workshop content folder)
 ["Auto Turret"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "auto.turret"),
@@ -1505,6 +1519,8 @@ public static partial class Program
         ["Triangle Ladder Hatch"] = (90, 0, 90), ["Armored Triangle Ladder Hatch"] = (90, 0, 90),
         // the shop front panel was edge-on (sideways), RotY 90 turns the face to the camera
         ["Metal Shop Front"] = (0, 90, 0),
+        // the embrasure panels are edge-on too (thin along X)
+        ["Metal horizontal embrasure"] = (0, 90, 0), ["Metal Vertical embrasure"] = (0, 90, 0),
         // the miner hat's lamp housing showed its underside to the camera, RotX 180 flips it
         ["Miner Hat"] = (180, 0, 0),
         // items that lie flat and should stand up
