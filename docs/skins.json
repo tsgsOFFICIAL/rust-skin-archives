@@ -1,4 +1,6 @@
 [
+  {"id":"3849049921","displayName":"Neon Metal Vertical Embrasure Blue","itemShortName":"shutter.metal.embrasure.b","modelUrls":["3849049921.glb"],"dateCreated":"2026-12-03T18:56:22Z","glow":true},
+  {"id":"3849049180","displayName":"Neon Horizontal Embrasure Blue","itemShortName":"shutter.metal.embrasure.a","modelUrls":["3849049180.glb"],"dateCreated":"2026-12-03T18:56:21Z","glow":true},
   {"id":"3844968953","displayName":"Opal Fragments Revolver","itemShortName":"pistol.revolver","modelUrls":["3844968953.glb"],"dateCreated":"2026-12-03T18:56:23Z","cutout":true},
   {"id":"3844956329","displayName":"Predictor Hunting Bow","itemShortName":"bow.hunting","modelUrls":["3844956329.glb"],"dateCreated":"2026-12-03T18:56:22Z","cutout":true},
   {"id":"3844932356","displayName":"Anti-Personnel Auto Turret","itemShortName":"autoturret","modelUrls":["3844932356.glb"],"dateCreated":"2026-12-03T18:56:23Z","glow":true},
