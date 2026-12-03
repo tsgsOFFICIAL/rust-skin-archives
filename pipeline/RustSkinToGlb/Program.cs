@@ -57,7 +57,9 @@ public sealed record PartInput(
     HatchAnim? Anim = null,
     Func<IslandBox, int>? SplitBy = null,
     int SplitGroup = -1,
-    Func<IslandBox, bool>? KeepIslands = null);
+    Func<IslandBox, bool>? KeepIslands = null,
+    // only load these `o` objects of ObjPath (merged WorkshopSource OBJ, see Program.ResolveObj), null = per the fields above
+    IReadOnlySet<string>? ObjectNames = null);
 
 public static partial class Program
 {
@@ -216,8 +218,21 @@ public static partial class Program
             foreach (var m in cfg.Meshes)
             {
                 string dir = m.ObjDirOverride ?? cfg.ObjDir;
-                string path = Path.Combine(dir, m.ObjFileName);
-                if (!File.Exists(path)) { desc.Add($"{m.ObjFileName}(MISSING)"); flags.Add("MISSING_OBJ"); continue; }
+                string path;
+                try
+                {
+                    var (resolved, names) = ResolveObj(dir, m.ObjFileName, IsOnlyObjInDir(cfg, dir), m.MergedObject);
+                    if (names != null)
+                    {
+                        desc.Add($"{m.ObjFileName}->g{m.GroupIndex}[merged {Path.GetFileName(resolved)}: {string.Join("+", names)}]");
+                        flags.Add("MERGED_OBJ");
+                        if (m.GeometryGroup != null) flags.Add("GROUP_SPLIT_LOST");
+                        if (cfg.ObjectIndex >= 0 || cfg.FirstObjectOnly || m.ObjectIndex != null) flags.Add("OBJECT_INDEX_IGNORED");
+                        continue;
+                    }
+                    path = resolved;
+                }
+                catch (FileNotFoundException) { desc.Add($"{m.ObjFileName}(MISSING)"); flags.Add("MISSING_OBJ"); continue; }
                 var lines = File.ReadLines(path).Select(l => l.Trim()).ToList();
                 int mtl = lines.Where(l => l.StartsWith("usemtl ")).Distinct().Count();
                 int grp = lines.Where(l => l.StartsWith("g ")).Distinct().Count();
@@ -422,7 +437,7 @@ public static partial class Program
                 }
 
                 if (verbose) Console.WriteLine($"  - {part.PartName}: loading mesh...");
-                var rawMesh = ObjLoader.Load(part.ObjPath, part.FirstObjectOnly, part.ObjectIndex, part.GeometryGroup);
+                var rawMesh = ObjLoader.Load(part.ObjPath, part.FirstObjectOnly, part.ObjectIndex, part.GeometryGroup, part.ObjectNames);
                 if (part.IslandRank == 0) rawMesh = rawMesh.ExtractByIslandRank(0);
                 else if (part.IslandRank == -2) rawMesh = rawMesh.ExtractByIslandRank(0, invert: true);
                 if (part.StripIslandsFraction > 0f)
@@ -648,7 +663,10 @@ public static partial class Program
         string? NodeName = null, string? ParentNode = null, HatchAnim? Anim = null,
         Func<IslandBox, int>? SplitBy = null, int SplitGroup = -1, Func<IslandBox, bool>? KeepIslands = null,
         // load this object of the OBJ file (the `o` lines, in file order) instead of the config's ObjectIndex
-        int? ObjectIndex = null);
+        int? ObjectIndex = null,
+        // the `o` object(s) to load from the item's merged WorkshopSource OBJ ('+' between names), when they aren't
+        // named after ObjFileName (see Program.MergedObj.cs)
+        string? MergedObject = null);
 
     private sealed record ItemConfig(string ObjDir, IReadOnlyList<MeshGroupMapping> Meshes, float StripIslandsFraction = 0f, float ScaleFactor = 1f, bool FirstObjectOnly = false, float StripSmallIslandsFraction = 0f, int ObjectIndex = -1, bool StripSmallestIsland = false, float? StripSideIslandsMaxAbsX = null,
         // rotation in degrees around the model origin so every item stands upright and faces the camera.
@@ -710,18 +728,18 @@ public static partial class Program
 // edge. Their ladder is not in the skinnable's meshes, it's in the game's placement guide mesh (GameMeshRefs).
 ["Ladder Hatch"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "ladder_hatches"),
-    PlainHatchParts("ladder_hatch_workshopsource.obj", cap: 0, frame: 1, lid: 2, slider: 3,
+    PlainHatchParts("ladder_hatch_workshopsource.obj", "floor.ladder.hatch",
         Path.Combine(GameMeshRefs, "ladder.hatch"), "floor.ladder.hatch.guide.obj")),
 ["Triangle Ladder Hatch"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "ladder_hatches"),
-    PlainHatchParts("triangle_ladder_hatch_workshopsource.obj", cap: 0, frame: 2, lid: 1, slider: 3,
+    PlainHatchParts("triangle_ladder_hatch_workshopsource.obj", "floor.triangle.ladder.hatch",
         Path.Combine(GameMeshRefs, "ladder.hatch.triangle"), "floor.triangle.ladder.hatch.guide.obj")),
 ["Armored Ladder Hatch"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "ladder_hatches"),
-    ArmoredHatchParts("armored_ladder_hatch_workshopsource.obj")),
+    ArmoredHatchParts("armored_ladder_hatch_workshopsource.obj", "armoured_ladder_hatch_frame_LOD0", "armoured_ladder_hatch_LOD0")),
 ["Armored Triangle Ladder Hatch"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "ladder_hatches"),
-    ArmoredHatchParts("armored_triangle_ladder_hatch_workshopsource.obj")),
+    ArmoredHatchParts("armored_triangle_ladder_hatch_workshopsource.obj", "armoured_ladder_hatch_triangle_frame_LOD0", "armoured_ladder_hatch_triangle_LOD0")),
 // Item types added 2026-09-21 (new in the Steam item catalog, the meshes came with a game update).
 // Each is one OBJ with one manifest texture group (checked on every local skin of the type).
 ["Small Backpack"] = new ItemConfig(
@@ -762,8 +780,10 @@ public static partial class Program
         new MeshGroupMapping("auto_turret", "auto_turret.obj", 0),
     }),
 // Metal Shop Front: one merged OBJ but 2 texture groups, split up below by its usemtl materials.
+// The 2026-12-03 WorkshopSource re-export dropped those materials, so it loads a copy of the new OBJ from GameMeshRefs
+// with the faces put back in `g` groups (each face matched to the group it had in the GLBs built before the update)
 ["Metal Shop Front"] = new ItemConfig(
-    Path.Combine(WorkshopSourceRoot, "wall.frame.shopfront"),
+    Path.Combine(GameMeshRefs, "shopfront.workshop"),
     new[]
     {
         // 3 usemtl materials: front (527 faces, manifest group 1), back (787 faces, group 0) and
@@ -803,7 +823,7 @@ public static partial class Program
     new[]
     {
         new MeshGroupMapping("bed_workshop", "bed_workshop.obj", 0),
-    }, ScaleFactor: 0.01f),  // the OBJ is in cm (bounding box about 237 x 148 x 92), scale it down to meters
+    }),  // was in cm and Z-up until the 2026-12-03 re-export, now meters and Y-up like the rest
 ["Bolt Rifle"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "rifle.bolt"),
     new[]
@@ -934,9 +954,9 @@ public static partial class Program
     Path.Combine(WorkshopSourceRoot, "fridge"),
     new[]
     {
-        new MeshGroupMapping("fridge_workshop_guide", "fridge_workshop_guide.obj", 0),
-    },
-    ObjectIndex: 1), // the OBJ has two objects, [0] is open and [1] is closed, takes the closed one
+        // the OBJ has the fridge open (fridge_workshop_guide) and closed (fridge_guide), takes the closed one
+        new MeshGroupMapping("fridge_workshop_guide", "fridge_workshop_guide.obj", 0, MergedObject: "fridge_guide"),
+    }),
 ["Furnace"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "furnace"),
     new[]
@@ -959,7 +979,7 @@ public static partial class Program
     Path.Combine(WorkshopSourceRoot, "attire.hide.helterneck"),
     new[]
     {
-        new MeshGroupMapping("halterneck", "HalterNeck_LOD0.obj", 0),
+        new MeshGroupMapping("halterneck", "HalterNeck_LOD0.obj", 0, MergedObject: "HalterNeck_LOD0+FemaleHalterNeck_LOD0"),
     }),
 ["Hatchet"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "hatchet"),
@@ -984,7 +1004,8 @@ public static partial class Program
     Path.Combine(WorkshopSourceRoot, "attire.hide.vest"),
     new[]
     {
-        new MeshGroupMapping("shirt", "shirt_LOD0.obj", 0),
+        // the old shirt_LOD0.obj had the male and female mesh in one file, keep both like before
+        new MeshGroupMapping("shirt", "shirt_LOD0.obj", 0, MergedObject: "shirt_LOD0+shirtFemale_LOD0"),
     }),
 ["Hide Shoes"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "attire.hide.boots"),
@@ -996,7 +1017,7 @@ public static partial class Program
     Path.Combine(WorkshopSourceRoot, "attire.hide.skirt"),
     new[]
     {
-        new MeshGroupMapping("skirt_lod00", "Skirt_LOD00.obj", 0),
+        new MeshGroupMapping("skirt_lod00", "Skirt_LOD00.obj", 0, MergedObject: "Skirt_LOD00+FemaleSkirt_LOD00"),
     }),
 ["Hunting Bow"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "bow.hunting"),
@@ -1033,7 +1054,7 @@ public static partial class Program
     new[]
     {
         new MeshGroupMapping("locker_workshop_guide", "locker_workshop_guide.obj", 0),
-    }, ScaleFactor: 0.01f),
+    }),  // was in cm until the 2026-12-03 re-export, now meters
 ["Leather Gloves"] = new ItemConfig(
     Path.Combine(WorkshopSourceRoot, "burlap.gloves"),
     new[]
@@ -1385,13 +1406,13 @@ public static partial class Program
             new[]
             {
                 // Groups: HMLMG(0), HMLMG Ammo(1). The gun and sights share group 0, the bullets and ammo box group 1.
-                new MeshGroupMapping("hmlmg", "v_hmLMG.obj", 0),
-                new MeshGroupMapping("hmlmg_sights", "v_hmLMG_sights.obj", 0),
+                new MeshGroupMapping("hmlmg", "v_hmLMG.obj", 0, MergedObject: "HMLMG"),
+                new MeshGroupMapping("hmlmg_sights", "v_hmLMG_sights.obj", 0, MergedObject: "HMLMG_sights"),
                 // v_hmLMG_bullets.obj is left out, it shows up as small floating specks above the receiver
                 // (the bounding box height goes from 0.39 to 0.176 without it). Same floating prop problem
                 // as the bolt rifle, crossbow and DBS.
-                new MeshGroupMapping("hmlmg_ammobox", "v_hmLMG_ammobox.obj", 1),
-            }, ScaleFactor: 0.01f),  // the OBJ is in cm (bounding box about 39 x 95 x 25), scale it down to meters
+                new MeshGroupMapping("hmlmg_ammobox", "v_hmLMG_ammobox.obj", 1, MergedObject: "HMLMG_ammo_box"),
+            }),  // was in cm until the 2026-12-03 re-export, now meters
 
         ["LR300"] = new ItemConfig(
             Path.Combine(WorkshopSourceRoot, "lr300.item"),
@@ -1488,17 +1509,16 @@ public static partial class Program
         ["Miner Hat"] = (180, 0, 0),
         // items that lie flat and should stand up
         ["Acoustic Guitar"] = (90, 0, 90), ["Spinning Wheel"] = (90, 0, 0),
-        ["Hide Pants"] = (-90, 0, 0),
-        // the HMLMG stands on its end (length along Y), RotZ 90 makes it a horizontal side view
-        ["HMLMG"] = (0, 90, 90),
-        // the bed's mattress faced sideways like a wall instead of up (the bounding box is taller, 1.486,
-        // than wide, 0.928, so it was on its side), RotX 90 lays it flat
-        ["Bed"] = (-90, 0, 0),
+        // the HMLMG's length is along Z (since the 2026-12-03 re-export, it was along Y before with (0, 90, 90)),
+        // RotY 90 makes it a horizontal side view
+        ["HMLMG"] = (0, 90, 0),
+        // Hide Pants and Bed needed RotX -90 until the 2026-12-03 re-export made their OBJs Y-up, the Stone Pick Axe
+        // too (it was (-90, 90, 0))
         // melee tools stand upright but edge-on to the camera, RotY 90 turns the blade/head to face
         // the viewer (they stay upright, that was the choice for melee)
         ["Salvaged Icepick"] = (0, 90, 0), ["Pick Axe"] = (0, 90, 0),
         // the stone pick axe was end-on (length along the depth) and not edge-on, so stand it up and face the camera
-        ["Stone Pick Axe"] = (-90, 90, 0),
+        ["Stone Pick Axe"] = (0, 90, 0),
         ["Hatchet"] = (0, 90, 0), ["Stone Hatchet"] = (0, 90, 0), ["Hammer"] = (0, 90, 0),
         ["Bone Knife"] = (0, 90, 0), ["Longsword"] = (0, 90, 0), ["Sword"] = (0, 90, 0),
         // TODO: glove pairs (Leather / Roadsign / Tactical Gloves) come out flat and small. They're two mirrored
@@ -1607,9 +1627,11 @@ public static partial class Program
             var rot = OrientationOverrides.TryGetValue(itemType, out var ovr)
                 ? ovr : (X: config.RotX, Y: config.RotY, Z: config.RotZ);
 
+            string objDir = mesh.ObjDirOverride ?? config.ObjDir;
+            var (objPath, objectNames) = ResolveObj(objDir, mesh.ObjFileName, IsOnlyObjInDir(config, objDir), mesh.MergedObject);
             return new PartInput(
                 mesh.PartName,
-                Path.Combine(mesh.ObjDirOverride ?? config.ObjDir, mesh.ObjFileName),
+                objPath,
                 mainTex,
                 bumpMap is not null && File.Exists(bumpMap) ? bumpMap : null,
                 specGloss is not null && File.Exists(specGloss) ? specGloss : null,
@@ -1636,7 +1658,8 @@ public static partial class Program
                 mesh.CloseHinge,
                 SeeThroughSkins.TryGetValue(workshopId, out var seeThrough) ? seeThrough
                     : IsGlassSkinName(displayName) ? GlassTransmission : null,
-                mesh.NodeName, mesh.ParentNode, mesh.Anim, mesh.SplitBy, mesh.SplitGroup, mesh.KeepIslands
+                mesh.NodeName, mesh.ParentNode, mesh.Anim, mesh.SplitBy, mesh.SplitGroup, mesh.KeepIslands,
+                objectNames
             );
         }).Where(p => p is not null).Select(p => p!).ToList();
     }

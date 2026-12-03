@@ -8,8 +8,12 @@ public static class ObjLoader
     // firstObjectOnly stops at the second 'o' line (the fridge has an open and a closed variant in one file)
     // objectIndex picks one object, -1 = all merged
     // geometryGroup only keeps faces in the `g` group / `usemtl` material with that name
-    public static RawMesh Load(string path, bool firstObjectOnly = false, int objectIndex = -1, string? geometryGroup = null)
+    // objectNames only keeps faces of the `o` objects with these names and overrides firstObjectOnly / objectIndex
+    // (the one-merged-OBJ-per-item WorkshopSource layout, see Program.ResolveObj)
+    public static RawMesh Load(string path, bool firstObjectOnly = false, int objectIndex = -1, string? geometryGroup = null,
+        IReadOnlySet<string>? objectNames = null)
     {
+        if (objectNames != null) { firstObjectOnly = false; objectIndex = -1; }
         var positions = new List<(float x, float y, float z)>();
         var uvs = new List<(float u, float v)>();
         var normals = new List<(float x, float y, float z)>();
@@ -26,7 +30,7 @@ public static class ObjLoader
         int currentObjectIndex = -1;
         string currentGroup = ""; // the active `g <name>`, for the geometryGroup filter
         string currentMaterial = ""; // the active `usemtl <name>`, geometryGroup matches this too
-        bool collecting = (objectIndex < 0 && !firstObjectOnly); // -1 = take everything from the start
+        bool collecting = (objectIndex < 0 && !firstObjectOnly && objectNames == null); // -1 = take everything from the start
         foreach (var rawLine in File.ReadLines(path))
         {
             var line = rawLine.Trim();
@@ -38,7 +42,8 @@ public static class ObjLoader
             if (parts[0] == "o")
             {
                 currentObjectIndex++;
-                if (firstObjectOnly) { if (currentObjectIndex > 0) break; collecting = true; }
+                if (objectNames != null) collecting = objectNames.Contains(line.Substring(1).Trim());
+                else if (firstObjectOnly) { if (currentObjectIndex > 0) break; collecting = true; }
                 else if (objectIndex >= 0) { if (currentObjectIndex > objectIndex) break; collecting = (currentObjectIndex == objectIndex); }
                 continue;
             }
