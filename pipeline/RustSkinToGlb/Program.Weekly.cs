@@ -278,7 +278,7 @@ public static partial class Program
             if (toBuild.Count > 0)
             {
                 string map = Path.Combine(runDir, "build-map.json");
-                File.WriteAllText(map, JsonSerializer.Serialize(toBuild.Select(s => new { id = s.Id, itemType = s.ItemType })));
+                File.WriteAllText(map, JsonSerializer.Serialize(toBuild.Select(s => new { id = s.Id, itemType = s.ItemType, name = s.Name })));
                 string failFile = Path.Combine(runDir, "batch-failures.tsv");
                 RunBatch(o.GlbDir, map, failFile);
                 var failText = File.Exists(failFile) ? File.ReadAllLines(failFile) : Array.Empty<string>();

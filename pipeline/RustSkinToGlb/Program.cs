@@ -390,11 +390,29 @@ public static partial class Program
         ["3835897215"] = 0.9f,   // Fused Glass Furnace
     };
 
-    // Every "Fused Glass ..." skin is the same glass shader in the game (flat blue placeholder _MainTex), so they're
-    // detected by name and need no per-skin entry. SeeThroughSkins above is only for other see-through skins.
+    // Every "Fused Glass ..." skin is the same glass shader in the game, so they need no per-skin entry. They're detected
+    // by their placeholder _MainTex (every visible pixel the same flat blue, the box / rock / furnace ship the identical
+    // file, the sleeping bag cuts it to its UV shape) and by name. Name alone broke: the weekly build map had no names.
+    // SeeThroughSkins above is only for other see-through skins.
     private const float GlassTransmission = 0.9f;
     private static bool IsGlassSkinName(string? name) =>
         name is not null && name.Contains("Fused Glass", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsGlassPlaceholder(string? mainTexPath)
+    {
+        if (mainTexPath is null || !File.Exists(mainTexPath)) return false;
+        using var img = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(mainTexPath);
+        bool any = false;
+        for (int y = 0; y < img.Height; y++)
+            for (int x = 0; x < img.Width; x++)
+            {
+                var p = img[x, y];
+                if (p.A < 128) continue;
+                if (Math.Abs(p.R - 20) > 6 || Math.Abs(p.G - 115) > 6 || Math.Abs(p.B - 193) > 6) return false;
+                any = true;
+            }
+        return any;
+    }
 
     // cloth/leather item types, never metal, so they're built fully non-metal (see "dielectric" in TextureRepacker)
     private static readonly HashSet<string> NonMetalItemTypes = new() { "Small Backpack", "Large Backpack" };
@@ -1673,7 +1691,7 @@ public static partial class Program
                 mesh.GlassAlpha,
                 mesh.CloseHinge,
                 SeeThroughSkins.TryGetValue(workshopId, out var seeThrough) ? seeThrough
-                    : IsGlassSkinName(displayName) ? GlassTransmission : null,
+                    : IsGlassSkinName(displayName) || IsGlassPlaceholder(mainTex) ? GlassTransmission : null,
                 mesh.NodeName, mesh.ParentNode, mesh.Anim, mesh.SplitBy, mesh.SplitGroup, mesh.KeepIslands,
                 objectNames
             );
