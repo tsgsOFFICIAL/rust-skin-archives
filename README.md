@@ -8,7 +8,7 @@
 
 Last price update: 2026-12-25 09:28 UTC
 
-Last full asset update: 2026-12-18 14:38 UTC
+Last full asset update: 2026-12-25 14:18 UTC
 
 A searchable archive of Rust workshop skins with an in-browser 3D viewer and prices from 16 markets.
 
